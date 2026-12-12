@@ -27,8 +27,6 @@ Drive any website you're already logged into — read the DOM, fill forms, click
 
 ---
 
----
-
 ## Why Parley?
 
 Most "browser AI" tools screenshot the page and feed pixels to a vision model. That is slow and burns tokens. **Parley reads the DOM text directly** through the Chrome DevTools Protocol (CDP), so it is fast, cheap, and works with the sessions you are *already logged into* — no API keys, no per-token billing for the chat models themselves.
@@ -38,6 +36,16 @@ It also does the boring-but-hard part right: it **waits for streaming responses 
 > The name comes from the French *parler*, "to speak" — a *parley* is a conversation between two sides. That is exactly what this does: it lets two AIs (or an AI and your agent) hold a conversation.
 
 Under the hood the core CDP engine is fully general-purpose — AI chat automation is just one workflow built on top of it. You can point the same primitives at news sites, dashboards, documentation, or internal web apps.
+
+### How it compares
+
+| | Screenshot-based agents | Playwright / Puppeteer | Parley |
+|---|---|---|---|
+| Per-step cost to the model | Thousands of image tokens, every step | None — script-driven, no model in the loop | None — compact DOM text only |
+| Login sessions | Fresh or hosted browser profiles | Your/your CI's own contexts | Your real browser, already signed in |
+| Setup | Hosted browser infrastructure | Heavy install, managed browser downloads | Python + one small dependency |
+| Determinism | Vision-dependent, can wobble | Deterministic scripts | Deterministic, element-ref based |
+| Best for | Visual or canvas-heavy pages | Production test suites | Agent-driven work on live, logged-in apps |
 
 ### Demo: AI-to-AI Bridge
 
@@ -128,8 +136,10 @@ parley/
 │                      navigation, wait_for, cookies. Knows nothing about AI sites.
 ├── adapters/          Per-site knowledge (selectors, quirks)
 │   ├── base.py          SiteAdapter base class + URL matching
-│   ├── chatgpt.py       Gemini / Claude / Grok / Generic adapters
-│   ├── gemini.py        …
+│   ├── chatgpt.py       ChatGPT adapter (selectors, streaming quirks)
+│   ├── gemini.py        Gemini adapter (incl. stuck-send recovery)
+│   ├── claude.py        Claude adapter
+│   ├── grok.py          Grok adapter
 │   ├── generic.py       fallback for any website
 │   └── js.py            injected JS (universal DOM discovery, MutationObserver)
 └── workflows.py       AI workflows on top: send, send_and_wait, wait_stream,
@@ -196,6 +206,7 @@ python3 parley.py bridge <CHATGPT_TAB_ID> <GEMINI_TAB_ID> 3
 | `send <tab> <text>` | Type and submit a message |
 | `send-wait <tab> <text> [--timeout ms]` | Send **and wait** for the full response |
 | `wait-stream <tab> [timeout_ms]` | Wait for an in-progress response to finish |
+| `poll <tab> [interval_ms]` | Poll the latest response on an interval |
 | `type <tab> <text>` | Type without submitting |
 | `click <tab> <selector>` | Click an element by CSS selector |
 | `navigate <tab> <url>` | Navigate a tab to a URL |
@@ -219,6 +230,36 @@ python3 parley.py read-dom <TAB_ID> "article"
 # Reuse a logged-in session elsewhere (handle cookies as secrets!)
 python3 parley.py cookies <TAB_ID> github.com
 ```
+
+## Real-world patterns
+
+Parley is used daily to drive live web apps end-to-end — multi-step forms, dashboards, and AI chats — inside the same already-logged-in browser. These patterns come from that real usage:
+
+### 1. Read → act → verify (never act blind)
+
+Every action is bracketed by reads: inspect the DOM first (`list`, `read-dom`, `eval`), act (`click`, `type`, `navigate`), then read back and verify the result landed before moving on. If the read-back doesn't match expectations, stop — don't stack guesses.
+
+```bash
+python3 parley.py read-dom <TAB_ID> "form"      # inspect before touching
+python3 parley.py eval <TAB_ID> "document.querySelectorAll('input').length"
+```
+
+### 2. Fill framework-driven forms (React / Vue / Angular)
+
+Framework inputs ignore naive `el.value = ...` assignments. Set the value through the native setter and dispatch `input`/`change` events so the framework's state actually updates — then read the field back to confirm:
+
+```js
+const el = document.querySelector('input[name="title"]');
+const set = Object.getOwnPropertyDescriptor(
+  Object.getPrototypeOf(el), 'value').set;
+set.call(el, 'Quarterly report');
+el.dispatchEvent(new Event('input', { bubbles: true }));
+el.dispatchEvent(new Event('change', { bubbles: true }));
+```
+
+### 3. Wait for streaming to finish — don't poll and hope
+
+`send-wait` / `wait-stream` watch the response with a `MutationObserver` and return only once the text stops changing, so you never hand a half-written answer to the next step.
 
 **Configuration** (environment variables):
 
@@ -309,7 +350,7 @@ Parley automates *your own* logged-in browser sessions locally. This project is 
 
 ## License
 
-[MIT](LICENSE) © 2026 Satyajeet
+[MIT](LICENSE) © 2026 Nayakam Satyajeet
 
 ---
 
