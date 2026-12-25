@@ -2,6 +2,8 @@
 
 # Parley
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-satyajeet-04-parley-eb0a86b3/badge.svg)](https://www.tensorblock.co/mcp/servers/github-satyajeet-04-parley-eb0a86b3)
+
 **A lightweight CDP browser-automation framework with first-class AI workflow support.**
 
 Drive any website you're already logged into — read the DOM, fill forms, click, extract data, run JS — over the Chrome DevTools Protocol. Text-only, no screenshots, no vision tokens. Built-in workflows let the AI chats already open in your browser talk to each other and to your coding agent.
